@@ -9,6 +9,7 @@ import pandas as pd
 import math
 from functools import lru_cache
 from instock.core.singleton_proxy import proxys
+from instock.core.smart_proxy_manager import SmartProxyManager
 
 
 def stock_zh_a_spot_em() -> pd.DataFrame:
@@ -34,22 +35,55 @@ def stock_zh_a_spot_em() -> pd.DataFrame:
         "fields": "f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f14,f15,f16,f17,f18,f20,f21,f22,f23,f24,f25,f26,f37,f38,f39,f40,f41,f45,f46,f48,f49,f57,f61,f100,f112,f113,f114,f115,f221",
         "_": "1623833739532",
     }
-    r = requests.get(url, proxies = proxys().get_proxies(), params=params)
-    data_json = r.json()
-    data = data_json["data"]["diff"]
-    if not data:
-        return pd.DataFrame()
+    
+    # 添加代理重试机制
+    max_retries = 3
+    retry_count = 0
+    
+    while retry_count < max_retries:
+        try:
+            # 获取代理
+            proxy = proxys().get_fresh_proxy()
+            if not proxy:
+                print(f"[实时行情] 第 {retry_count + 1} 次尝试：未获取到代理，跳过")
+                raise Exception("无法获取有效代理")
+            
+            # 发起请求
+            print(f"[实时行情] 第 {retry_count + 1} 次尝试：使用代理 {proxy}")
+            r = requests.get(url, proxies=proxy, params=params, timeout=10)
+            
+            # 检查响应状态
+            r.raise_for_status()
+            data_json = r.json()
+            data = data_json["data"]["diff"]
+            if not data:
+                print(f"[实时行情] 第 {retry_count + 1} 次尝试：返回数据为空")
+                return pd.DataFrame()
 
-    data_count = data_json["data"]["total"]
-    page_count = math.ceil(data_count/page_size)
-    while page_count > 1:
-        page_current = page_current + 1
-        params["pn"] = page_current
-        r = requests.get(url, proxies = proxys().get_proxies(), params=params)
-        data_json = r.json()
-        _data = data_json["data"]["diff"]
-        data.extend(_data)
-        page_count =page_count - 1
+            data_count = data_json["data"]["total"]
+            page_count = math.ceil(data_count/page_size)
+            while page_count > 1:
+                page_current = page_current + 1
+                params["pn"] = page_current
+                r = requests.get(url, proxies=proxy, params=params, timeout=10)
+                r.raise_for_status()
+                data_json = r.json()
+                _data = data_json["data"]["diff"]
+                data.extend(_data)
+                page_count =page_count - 1
+            
+            # 成功获取数据
+            print(f"[实时行情] 第 {retry_count + 1} 次尝试：成功获取数据")
+            break
+            
+        except Exception as e:
+            retry_count += 1
+            error_str = str(e)
+            print(f"[实时行情] 第 {retry_count} 次尝试失败: {error_str}")
+            
+            if retry_count >= max_retries:
+                print(f"[实时行情] 已达到最大重试次数 {max_retries}，获取数据失败")
+                raise e
 
     temp_df = pd.DataFrame(data)
     temp_df.columns = [
@@ -303,7 +337,7 @@ def stock_zh_a_hist(
     adjust: str = "",
 ) -> pd.DataFrame:
     """
-    东方财富网-行情首页-沪深京 A 股-每日行情
+    东方财富网-行情首页-沪深京 A 股-每日行情（智能代理优化版）
     https://quote.eastmoney.com/concept/sh603777.html?from=classic
     :param symbol: 股票代码
     :type symbol: str
@@ -318,6 +352,16 @@ def stock_zh_a_hist(
     :return: 每日行情
     :rtype: pandas.DataFrame
     """
+    # 获取智能代理管理器
+    proxy_manager = SmartProxyManager()
+    
+    # 检查股票是否已经更新过（失败的股票需要重新处理）
+    if proxy_manager.is_stock_updated(symbol) and not proxy_manager.is_stock_failed(symbol):
+        print(f"[股票数据] 股票 {symbol} 已经更新过，跳过获取")
+        return pd.DataFrame()  # 返回空DataFrame表示跳过
+    elif proxy_manager.is_stock_failed(symbol):
+        print(f"[股票数据] 股票 {symbol} 之前处理失败，重新尝试获取")
+    
     code_id_dict = code_id_map_em()
     adjust_dict = {"qfq": "1", "hfq": "2", "": "0"}
     period_dict = {"daily": "101", "weekly": "102", "monthly": "103"}
@@ -333,41 +377,85 @@ def stock_zh_a_hist(
         "end": end_date,
         "_": "1623766962675",
     }
-    r = requests.get(url, proxies = proxys().get_proxies(), params=params)
-    data_json = r.json()
-    if not (data_json["data"] and data_json["data"]["klines"]):
-        return pd.DataFrame()
-    temp_df = pd.DataFrame(
-        [item.split(",") for item in data_json["data"]["klines"]]
-    )
-    temp_df.columns = [
-        "日期",
-        "开盘",
-        "收盘",
-        "最高",
-        "最低",
-        "成交量",
-        "成交额",
-        "振幅",
-        "涨跌幅",
-        "涨跌额",
-        "换手率",
-    ]
-    temp_df.index = pd.to_datetime(temp_df["日期"])
-    temp_df.reset_index(inplace=True, drop=True)
+    
+    # 智能代理重试机制
+    max_retries = 3
+    retry_count = 0
+    
+    while retry_count < max_retries:
+        try:
+            # 获取智能代理（复用现有IP）
+            proxy = proxy_manager.get_proxy()
+            if not proxy:
+                print(f"[股票数据] 第 {retry_count + 1} 次尝试：未获取到代理，跳过")
+                raise Exception("无法获取有效代理")
+            
+            # 发起请求
+            print(f"[股票数据] 第 {retry_count + 1} 次尝试：使用代理 {proxy}")
+            r = requests.get(url, proxies=proxy, params=params, timeout=10)
+            
+            # 检查响应状态
+            r.raise_for_status()
+            data_json = r.json()
+            
+            if not (data_json["data"] and data_json["data"]["klines"]):
+                print(f"[股票数据] 第 {retry_count + 1} 次尝试：返回数据为空")
+                # 记录空数据，这通常表示IP被限制，需要更换代理
+                proxy_manager.record_empty_data()
+                return pd.DataFrame()
+            
+            # 成功获取数据，记录成功并处理返回
+            print(f"[股票数据] 第 {retry_count + 1} 次尝试：成功获取数据")
+            proxy_manager.record_request_success()
+            
+            temp_df = pd.DataFrame(
+                [item.split(",") for item in data_json["data"]["klines"]]
+            )
+            temp_df.columns = [
+                "日期",
+                "开盘",
+                "收盘",
+                "最高",
+                "最低",
+                "成交量",
+                "成交额",
+                "振幅",
+                "涨跌幅",
+                "涨跌额",
+                "换手率",
+            ]
+            temp_df.index = pd.to_datetime(temp_df["日期"])
+            temp_df.reset_index(inplace=True, drop=True)
 
-    temp_df["开盘"] = pd.to_numeric(temp_df["开盘"])
-    temp_df["收盘"] = pd.to_numeric(temp_df["收盘"])
-    temp_df["最高"] = pd.to_numeric(temp_df["最高"])
-    temp_df["最低"] = pd.to_numeric(temp_df["最低"])
-    temp_df["成交量"] = pd.to_numeric(temp_df["成交量"])
-    temp_df["成交额"] = pd.to_numeric(temp_df["成交额"])
-    temp_df["振幅"] = pd.to_numeric(temp_df["振幅"])
-    temp_df["涨跌幅"] = pd.to_numeric(temp_df["涨跌幅"])
-    temp_df["涨跌额"] = pd.to_numeric(temp_df["涨跌额"])
-    temp_df["换手率"] = pd.to_numeric(temp_df["换手率"])
+            temp_df["开盘"] = pd.to_numeric(temp_df["开盘"])
+            temp_df["收盘"] = pd.to_numeric(temp_df["收盘"])
+            temp_df["最高"] = pd.to_numeric(temp_df["最高"])
+            temp_df["最低"] = pd.to_numeric(temp_df["最低"])
+            temp_df["成交量"] = pd.to_numeric(temp_df["成交量"])
+            temp_df["成交额"] = pd.to_numeric(temp_df["成交额"])
+            temp_df["振幅"] = pd.to_numeric(temp_df["振幅"])
+            temp_df["涨跌幅"] = pd.to_numeric(temp_df["涨跌幅"])
+            temp_df["涨跌额"] = pd.to_numeric(temp_df["涨跌额"])
+            temp_df["换手率"] = pd.to_numeric(temp_df["换手率"])
 
-    return temp_df
+            # 标记股票为已更新
+            proxy_manager.mark_stock_updated(symbol)
+            
+            return temp_df
+            
+        except Exception as e:
+            retry_count += 1
+            error_str = str(e)
+            print(f"[股票数据] 第 {retry_count} 次尝试失败: {error_str}")
+            
+            # 记录失败，智能代理管理器会决定是否需要更换IP
+            proxy_manager.record_request_failure(error_str)
+            
+            if retry_count >= max_retries:
+                print(f"[股票数据] 已达到最大重试次数 {max_retries}，获取数据失败")
+                raise e
+    
+    return pd.DataFrame()
 
 
 def stock_zh_a_hist_min_em(

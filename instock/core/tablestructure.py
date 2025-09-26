@@ -267,6 +267,21 @@ CN_STOCK_HIST_DATA = {'name': 'fund_etf_hist_em', 'cn': '基金某时间段的�
                                   'ups_downs': {'type': FLOAT, 'cn': '涨跌额'},
                                   'turnover': {'type': FLOAT, 'cn': '换手率'}}}
 
+# 股票历史数据表定义
+TABLE_CN_STOCK_HIST_DATA = {'name': 'cn_stock_hist_data', 'cn': '股票历史数据',
+                           'columns': {'code': {'type': VARCHAR(6, _COLLATE), 'cn': '代码', 'size': 60},
+                                       'date': {'type': DATE, 'cn': '日期'},
+                                       'open': {'type': FLOAT, 'cn': '开盘'},
+                                       'close': {'type': FLOAT, 'cn': '收盘'},
+                                       'high': {'type': FLOAT, 'cn': '最高'},
+                                       'low': {'type': FLOAT, 'cn': '最低'},
+                                       'volume': {'type': FLOAT, 'cn': '成交量'},
+                                       'amount': {'type': FLOAT, 'cn': '成交额'},
+                                       'amplitude': {'type': FLOAT, 'cn': '振幅'},
+                                       'quote_change': {'type': FLOAT, 'cn': '涨跌幅'},
+                                       'ups_downs': {'type': FLOAT, 'cn': '涨跌额'},
+                                       'turnover': {'type': FLOAT, 'cn': '换手率'}}}
+
 TABLE_CN_STOCK_FOREIGN_KEY = {'name': 'cn_stock_foreign_key', 'cn': '股票外键',
                               'columns': {'date': {'type': DATE, 'cn': '日期', 'size': 0},
                                           'code': {'type': VARCHAR(6, _COLLATE), 'cn': '代码', 'size': 60},

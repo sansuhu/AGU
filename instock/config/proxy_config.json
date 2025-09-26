@@ -1,0 +1,8 @@
+{
+  "api_key": "QBP0AXMR",
+  "api_url": "https://share.proxy.qg.net/get",
+  "proxy_lifetime": 60,
+  "max_requests_per_ip": 50,
+  "max_consecutive_failures": 5,
+  "max_failures": 3
+}
